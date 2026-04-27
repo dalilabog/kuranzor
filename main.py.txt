@@ -1,0 +1,144 @@
+import tkinter as tk
+from tkinter import ttk, messagebox
+import json
+import os
+from typing import List, Dict, Any
+
+class MovieLibraryApp:
+    def __init__(self, root: tk.Tk) -> None:
+        self.root = root
+        self.root.title("Movie Library v2.0")
+        self.file_path = "movies.json"
+        
+        # Инициализация данных с обработкой ошибок
+        self.movies: List[Dict[str, Any]] = self.load_data()
+
+        self._setup_ui()
+
+    def _setup_ui(self) -> None:
+        """Инициализация интерфейса пользователя."""
+        # Поля ввода
+        frame_input = tk.LabelFrame(self.root, text="Добавить новый фильм", padx=10, pady=10)
+        frame_input.pack(fill="x", padx=10, pady=5)
+
+        tk.Label(frame_input, text="Название:").grid(row=0, column=0, sticky="e")
+        self.ent_title = tk.Entry(frame_input)
+        self.ent_title.grid(row=0, column=1, padx=5, pady=2)
+
+        tk.Label(frame_input, text="Жанр:").grid(row=0, column=2, sticky="e")
+        self.ent_genre = tk.Entry(frame_input)
+        self.ent_genre.grid(row=0, column=3, padx=5, pady=2)
+
+        tk.Label(frame_input, text="Год:").grid(row=1, column=0, sticky="e")
+        self.ent_year = tk.Entry(frame_input)
+        self.ent_year.grid(row=1, column=1, padx=5, pady=2)
+
+        tk.Label(frame_input, text="Рейтинг (0-10):").grid(row=1, column=2, sticky="e")
+        self.ent_rating = tk.Entry(frame_input)
+        self.ent_rating.grid(row=1, column=3, padx=5, pady=2)
+
+        btn_add = tk.Button(frame_input, text="Добавить фильм", command=self.add_movie, bg="#e1e1e1")
+        btn_add.grid(row=2, column=0, columnspan=4, pady=10, sticky="we")
+
+        # Фильтрация
+        frame_filter = tk.LabelFrame(self.root, text="Фильтры и управление", padx=10, pady=10)
+        frame_filter.pack(fill="x", padx=10, pady=5)
+        
+        tk.Label(frame_filter, text="Жанр:").grid(row=0, column=0)
+        self.filter_genre = tk.Entry(frame_filter)
+        self.filter_genre.grid(row=0, column=1, padx=5)
+        
+        tk.Label(frame_filter, text="Год:").grid(row=0, column=2)
+        self.filter_year = tk.Entry(frame_filter)
+        self.filter_year.grid(row=0, column=3, padx=5)
+
+        btn_filter = tk.Button(frame_filter, text="Применить", command=self.apply_filter)
+        btn_filter.grid(row=0, column=4, padx=5)
+
+        btn_reset = tk.Button(frame_filter, text="Сброс", command=lambda: self.update_table(self.movies))
+        btn_reset.grid(row=0, column=5, padx=5)
+
+        # Таблица
+        self.tree = ttk.Treeview(self.root, columns=("Title", "Genre", "Year", "Rating"), show='headings')
+        for col, name in [("Title", "Название"), ("Genre", "Жанр"), ("Year", "Год"), ("Rating", "Рейтинг")]:
+            self.tree.heading(col, text=name)
+            self.tree.column(col, width=100)
+        self.tree.pack(padx=10, pady=10, fill="both", expand=True)
+
+        self.update_table(self.movies)
+
+    def add_movie(self) -> None:
+        """Валидация, добавление фильма и очистка полей."""
+        title = self.ent_title.get().strip()
+        genre = self.ent_genre.get().strip()
+        raw_year = self.ent_year.get().strip()
+        raw_rating = self.ent_rating.get().strip()
+
+        if not all([title, genre, raw_year, raw_rating]):
+            messagebox.showwarning("Внимание", "Все поля должны быть заполнены!")
+            return
+
+        try:
+            year = int(raw_year)
+            rating = float(raw_rating.replace(',', '.'))
+            if not (0 <= rating <= 10):
+                raise ValueError("Рейтинг вне диапазона")
+        except ValueError:
+            messagebox.showerror("Ошибка ввода", "Год — целое число, рейтинг — от 0 до 10")
+            return
+
+        # Проверка на дубликаты
+        if any(m['title'].lower() == title.lower() and m['year'] == year for m in self.movies):
+            messagebox.showinfo("Инфо", "Такой фильм уже есть в базе")
+            return
+
+        self.movies.append({"title": title, "genre": genre, "year": year, "rating": rating})
+        self.save_data()
+        self.update_table(self.movies)
+        self._clear_inputs()
+
+    def _clear_inputs(self) -> None:
+        """Очистка полей ввода."""
+        for entry in [self.ent_title, self.ent_genre, self.ent_year, self.ent_rating]:
+            entry.delete(0, tk.END)
+
+    def apply_filter(self) -> None:
+        """Фильтрация текущего списка фильмов."""
+        f_genre = self.filter_genre.get().lower()
+        f_year = self.filter_year.get()
+        
+        filtered = [m for m in self.movies if 
+                    (f_genre in m['genre'].lower() if f_genre else True) and
+                    (str(m['year']) == f_year if f_year else True)]
+        self.update_table(filtered)
+
+    def update_table(self, data: List[Dict[str, Any]]) -> None:
+        """Обновление данных в виджете Treeview."""
+        for i in self.tree.get_children():
+            self.tree.delete(i)
+        for m in data:
+            self.tree.insert("", "end", values=(m['title'], m['genre'], m['year'], m['rating']))
+
+    def save_data(self) -> None:
+        """Сохранение данных в JSON файл с обработкой ошибок."""
+        try:
+            with open(self.file_path, 'w', encoding='utf-8') as f:
+                json.dump(self.movies, f, ensure_ascii=False, indent=4)
+        except OSError as e:
+            messagebox.showerror("Ошибка сохранения", f"Не удалось записать файл: {e}")
+
+    def load_data(self) -> List[Dict[str, Any]]:
+        """Загрузка данных из JSON с валидацией структуры."""
+        if not os.path.exists(self.file_path):
+            return []
+        try:
+            with open(self.file_path, 'r', encoding='utf-8') as f:
+                return json.load(f)
+        except (json.JSONDecodeError, OSError) as e:
+            messagebox.showerror("Ошибка загрузки", f"Файл данных поврежден: {e}")
+            return []
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    app = MovieLibraryApp(root)
+    root.mainloop()
